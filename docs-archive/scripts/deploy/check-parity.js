@@ -14,7 +14,7 @@
 //   - every file of --file-list exists in the output
 //   - every version without a page at its root has the version-root 308
 //   - root files: /, /404.html, /sitemap.xml, /archive-versions.json,
-//     /img/favicon.ico
+//     /archive-versions.js, /img/favicon.ico
 // Pages the output has and the reference has not are listed, not failed.
 // A sitemap index (what the archive serves once assembled) is followed.
 // If the sitemap cannot be fetched, that check is skipped with a warning.
@@ -95,7 +95,7 @@ function pagesOf(version) {
   console.log(`>> output ${outputDir}: ${versions.length} versions`);
 
   // root files
-  for (const f of ['index.html', '404.html', 'sitemap.xml', 'archive-versions.json', 'img/favicon.ico']) {
+  for (const f of ['index.html', '404.html', 'sitemap.xml', 'archive-versions.json', 'archive-versions.js', 'img/favicon.ico']) {
     if (!isFile(path.join(staticDir, f))) fail(`root file missing: /${f}`);
   }
 

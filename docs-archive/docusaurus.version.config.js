@@ -12,8 +12,9 @@
 //     /docs/<VERSION>/index.html and stop package-prebuilt.sh from adding the
 //     version-root 308 redirect (the site root "/" is written by assemble.sh)
 //   - footer links that point to this version's own docs
-//   - a version dropdown that lists every version in versions.json (see
-//     src/theme/NavbarItem/DocsVersionDropdownNavbarItem.js)
+//   - /archive-versions.js loaded in <head>, so the version dropdown lists the
+//     versions of the assembled archive, not only those known at build time
+//     (see src/theme/NavbarItem/DocsVersionDropdownNavbarItem.js)
 //
 // Usage:
 //   ARCHIVE_VERSION=1.8.0 npx docusaurus build \
@@ -49,6 +50,9 @@ const [[presetName, presetOpts]] = base.presets;
 const config = {
   ...base,
   baseUrl: `/docs/${VERSION}/`,
+  // Written by scripts/deploy/assemble.sh at the site root. A plain blocking
+  // script, so the list is there before React hydrates the navbar.
+  scripts: [{ src: '/archive-versions.js' }],
   presets: [
     [
       presetName,

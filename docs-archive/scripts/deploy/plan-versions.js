@@ -8,16 +8,14 @@
 // the git objects at HEAD:
 //   - its own content: versioned_docs/version-<v>/ and its sidebar file
 //   - what every version shares: src/ (theme, components), static/, the
-//     configs, package.json / package-lock.json, build-version.sh and
-//     versions.json
+//     configs, package.json / package-lock.json and build-version.sh
 // A stored build is named docs-archive-<version>-<fingerprint>.tgz, so a
 // version needs building when no stored build has its current name: new
 // version, content changed, shared inputs changed, or never stored.
 //
-// versions.json is in the shared inputs because every version's dropdown
-// lists the versions known when it was built: adding a version rebuilds all of
-// them. Once older versions can learn the list at run time (see the PR that
-// added this), it can come out, and adding a version builds only that one.
+// versions.json is left out on purpose: adding a version must not rebuild the
+// others. Older versions learn about newer ones at run time, from
+// /archive-versions.js written by assemble.sh.
 //
 // --stored: file with the names of the stored builds (release assets), one per
 // line. --force: build every version.
@@ -68,7 +66,6 @@ const SHARED = [
   'package.json',
   'package-lock.json',
   'scripts/deploy/build-version.sh',
-  'versions.json',
 ];
 const shared = SHARED.map((p) => `${p}=${object(p)}`).join('\n');
 

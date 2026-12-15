@@ -4,8 +4,15 @@
 // built-in dropdown only knows that one version. This one lists every version
 // of the assembled archive and links across sites with plain page loads.
 //
-// It lists the versions in versions.json as it was when this version was
-// built; server render and client render use the same list.
+// Which versions are listed:
+//   - Server render and first client render use versions.json as it was when
+//     this version was built, so the static HTML and hydration always match.
+//   - /archive-versions.js (written by scripts/deploy/assemble.sh, loaded as a
+//     blocking <head> script) sets window.__DH_ARCHIVE_VERSIONS__ to the
+//     versions of the assembled archive. A layout effect swaps to that list
+//     before the browser paints the hydrated navbar, so versions released after
+//     this one was built show up without rebuilding it. The menu is closed at
+//     that point and the visible label never changes, so nothing flickers.
 //
 // Switching keeps the current page: the link goes to the same path in the
 // other version. On click, a HEAD request checks that page exists there; if it
@@ -14,7 +21,7 @@
 //
 // The monolithic (docusaurus.config.js) and single-version
 // (docusaurus.single.config.js) builds keep the built-in dropdown.
-import React from 'react';
+import React, {useEffect, useLayoutEffect, useState} from 'react';
 import OriginalDocsVersionDropdownNavbarItem from '@theme-original/NavbarItem/DocsVersionDropdownNavbarItem';
 import DropdownNavbarItem from '@theme/NavbarItem/DropdownNavbarItem';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
@@ -24,6 +31,14 @@ import buildTimeVersions from '@site/versions.json';
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const ARCHIVE_BASE_RE = /^\/docs\/(\d+\.\d+\.\d+)\/$/;
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+function runtimeVersions() {
+  const list = typeof window !== 'undefined' && window.__DH_ARCHIVE_VERSIONS__;
+  return Array.isArray(list) ? list.filter((v) => VERSION_RE.test(v)) : null;
+}
 
 // Full page load to the same page in another version, or to that version's
 // root when the page does not exist there. Modified clicks (new tab etc.) keep
@@ -54,7 +69,14 @@ function ArchiveVersionDropdown({
   const {siteConfig} = useDocusaurusContext();
   const {pathname, search, hash} = useLocation();
   const [version] = useVersions(docsPluginId);
-  const names = buildTimeVersions;
+  const [names, setNames] = useState(buildTimeVersions);
+
+  useIsomorphicLayoutEffect(() => {
+    const list = runtimeVersions();
+    if (list && list.length && list.join('|') !== names.join('|')) {
+      setNames(list);
+    }
+  }, []);
 
   // path of this page inside the version, e.g. "features/feature-guides/lineage"
   const base = siteConfig.baseUrl;

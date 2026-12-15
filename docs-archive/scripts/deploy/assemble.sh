@@ -10,6 +10,7 @@
 #   build/img, build/imgs, ... static/ (raw /img and /imgs references in content)
 #   build/sitemap.xml          sitemap index of the per-version sitemaps
 #   build/archive-versions.json  {"latest": ..., "versions": [...]}
+#   build/archive-versions.js    the same list for the version dropdown
 #
 #   scripts/deploy/assemble.sh [versions-dir]
 #
@@ -116,6 +117,11 @@ ${versions.map((v) => `<sitemap><loc>${siteUrl}/docs/${v}/sitemap.xml</loc></sit
 fs.writeFileSync(
   path.join(buildDir, 'archive-versions.json'),
   `${JSON.stringify({ latest, versions }, null, 2)}\n`,
+);
+// Loaded as a blocking <head> script by every version (docusaurus.version.config.js)
+fs.writeFileSync(
+  path.join(buildDir, 'archive-versions.js'),
+  `window.__DH_ARCHIVE_VERSIONS__=${JSON.stringify(versions)};\n`,
 );
 
 console.log(`>> ${versions.length} versions, newest ${latest}; "/" -> ${home}`);
