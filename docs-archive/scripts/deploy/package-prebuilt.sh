@@ -7,7 +7,7 @@
 #
 # uploads the already-built site without Vercel rebuilding it from source.
 #
-# Run build-archive.sh first to produce build/.
+# Run assemble.sh (per-version builds) or build-archive.sh first to produce build/.
 #
 set -euo pipefail
 
@@ -16,7 +16,7 @@ BUILD_DIR="$ARCHIVE_DIR/build"
 OUTPUT_DIR="$ARCHIVE_DIR/.vercel/output"
 
 if [ ! -d "$BUILD_DIR" ] || [ ! -f "$BUILD_DIR/index.html" ]; then
-  echo "ERROR: no build found at $BUILD_DIR — run scripts/deploy/build-archive.sh first." >&2
+  echo "ERROR: no build found at $BUILD_DIR — run scripts/deploy/assemble.sh first." >&2
   exit 1
 fi
 
@@ -63,6 +63,33 @@ for (const v of versions) {
   });
 }
 
+// Each version is its own Docusaurus site at /docs/<version>/ (build-version.sh),
+// so a root-relative link in its content gets the version prefixed:
+// /docs/quickstart becomes /docs/1.8.0/docs/quickstart, and a link to another
+// version, /docs/1.7.0/x, becomes /docs/1.8.0/docs/1.7.0/x. Send both where
+// they were meant to go. No version has a page under /docs/<version>/docs/.
+// (Unversioned /docs/... links were 404s in the all-versions build; they now
+// resolve within the version they are written in.)
+const V = '(\\d+\\.\\d+\\.\\d+)';
+routes.push(
+  {
+    src: `^/docs/${V}/docs/${V}(/.*)?$`,
+    status: 308,
+    headers: { Location: '/docs/$2$3' },
+  },
+  {
+    // also a bare /docs link: /docs/1.8.0/docs -> /docs/1.8.0/
+    src: `^/docs/${V}/docs(?:/(.*))?$`,
+    status: 308,
+    headers: { Location: '/docs/$1/$2' },
+  },
+);
+for (const v of versions) {
+  if (fs.existsSync(path.join(staticDir, 'docs', v, 'docs'))) {
+    console.warn(`WARNING: ${v} has pages under /docs/${v}/docs/, which the redirect above hides`);
+  }
+}
+
 // redirects first, then real files
 const config = {
   version: 3,
@@ -70,7 +97,7 @@ const config = {
 };
 
 fs.writeFileSync(path.join(outputDir, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
-console.log(`>> wrote ${routes.length} version-root redirects`);
+console.log(`>> wrote ${routes.length - 2} version-root redirects and 2 /docs/<version>/docs/ redirects`);
 for (const s of skipped) console.log(`   skipped ${s}`);
 NODE
 
