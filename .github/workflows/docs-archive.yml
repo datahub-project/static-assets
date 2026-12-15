@@ -1,0 +1,313 @@
+name: Docs archive
+# Builds archive.docs.datahub.com from docs-archive/: every version in
+# versions.json is its own Docusaurus site at /docs/<version>/, built in its own
+# matrix job, then the versions are assembled side by side, checked, packaged
+# for Vercel's Build Output API and (on main only) deployed with --prebuilt.
+# See docs-archive/scripts/deploy/README.md.
+#
+# Storage: each version's build is a tgz named after a fingerprint of its
+# inputs (scripts/deploy/plan-versions.js). On main the tgz files live as
+# assets of one release, docs-archive-builds, which this workflow creates and
+# updates; only versions whose tgz is missing get built. Pull requests only
+# read that release and keep what they build as workflow artifacts.
+#
+# Secrets: only the deploy job reads them, and it runs only for pushes to main.
+# Pull requests (pull_request, never pull_request_target) get no write token
+# and no secrets, so they can't touch the release or Vercel.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs-archive/**"
+      - ".github/workflows/docs-archive.yml"
+  pull_request:
+    paths:
+      - "docs-archive/**"
+      - ".github/workflows/docs-archive.yml"
+  workflow_dispatch:
+    inputs:
+      force_all:
+        description: "Build every version, even those with a stored build"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: docs-archive-builds
+  NODE_VERSION: "20"
+
+defaults:
+  run:
+    working-directory: docs-archive
+
+jobs:
+  plan:
+    name: Plan versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      build_count: ${{ steps.plan.outputs.build_count }}
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Work out which versions to build
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.force_all }}
+        run: |
+          # Stored builds: assets of the release (none before the first run on main).
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[].name' > "$RUNNER_TEMP/stored.txt" 2>/dev/null || : > "$RUNNER_TEMP/stored.txt"
+          echo "Stored builds: $(wc -l < "$RUNNER_TEMP/stored.txt")"
+
+          force=()
+          [[ "$FORCE_ALL" == "true" ]] && force=(--force)
+          plan=$(node scripts/deploy/plan-versions.js --stored "$RUNNER_TEMP/stored.txt" "${force[@]}")
+          {
+            echo "plan=$plan"
+            echo "build=$(jq -c '.build' <<<"$plan")"
+            echo "build_count=$(jq '.build | length' <<<"$plan")"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Docs archive versions"
+            echo
+            echo "| Version | Fingerprint | Action |"
+            echo "| --- | --- | --- |"
+            jq -r '.versions[] | "| \(.version) | `\(.fingerprint)` | \(if .build then "build" else "stored" end) |"' <<<"$plan"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build ${{ matrix.version }}
+    needs: plan
+    if: needs.plan.outputs.build_count != '0'
+    runs-on: ubuntu-24.04
+    # One version: ~5 GB peak RAM, ~6 min on 4 cores.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.build) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: docs-archive/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      # build-version.sh clears node_modules/.cache and .docusaurus first.
+      - name: Build ${{ matrix.version }}
+        run: scripts/deploy/build-version.sh "${{ matrix.version }}" "build-versions/${{ matrix.version }}"
+
+      - name: Pack
+        env:
+          VERSION: ${{ matrix.version }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          asset=$(jq -r --arg v "$VERSION" '.versions[] | select(.version == $v) | .asset' <<<"$PLAN")
+          mkdir -p "$RUNNER_TEMP/out"
+          tar -czf "$RUNNER_TEMP/out/$asset" -C "build-versions/$VERSION" .
+          size=$(stat -c %s "$RUNNER_TEMP/out/$asset")
+          echo "$asset: $((size / 1024 / 1024)) MB" | tee -a "$GITHUB_STEP_SUMMARY"
+          # GitHub's limit for one release asset is 2 GB.
+          if (( size > 2000 * 1024 * 1024 )); then
+            echo "::error::$asset is over the 2 GB release-asset limit"
+            exit 1
+          fi
+
+      - name: Upload build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-archive-version-${{ matrix.version }}
+          path: ${{ runner.temp }}/out/*.tgz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  # main only: keep the new builds as release assets for later runs.
+  store:
+    name: Store builds
+    needs: [plan, build]
+    # Also after a partly failed build, so the versions that did build are kept.
+    if: always() && github.ref == 'refs/heads/main' && github.event_name == 'push' && (needs.build.result == 'success' || needs.build.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Download builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: docs-archive-version-*
+          path: ${{ runner.temp }}/builds
+          merge-multiple: true
+
+      - name: Upload to the ${{ env.RELEASE_TAG }} release
+        working-directory: ${{ runner.temp }}/builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Docs archive builds" --latest=false \
+              --notes "Per-version builds of docs-archive/, kept by the Docs archive workflow (.github/workflows/docs-archive.yml). Not a product release."
+          fi
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*.tgz
+          # Drop older builds of the versions just stored.
+          for f in ./*.tgz; do
+            asset=$(basename "$f")
+            version=$(jq -r --arg a "$asset" '.versions[] | select(.asset == $a) | .version' <<<"$PLAN")
+            gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
+              | grep -F "docs-archive-$version-" | grep -vxF "$asset" \
+              | while read -r old; do
+                  gh release delete-asset "$RELEASE_TAG" "$old" --repo "$GITHUB_REPOSITORY" --yes
+                done
+          done
+
+  assemble:
+    name: Assemble, check and package
+    needs: [plan, build]
+    if: always() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download this run's builds
+        if: needs.build.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: docs-archive-version-*
+          path: ${{ runner.temp }}/builds
+          merge-multiple: true
+
+      # Versions not built in this run come from the release (read-only here).
+      # Pull requests carry on without a version that has no stored build yet
+      # (e.g. before the first run on main); main must have them all.
+      - name: Download stored builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+          IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/builds"
+          missing=()
+          for asset in $(jq -r '.versions[] | select(.build | not) | .asset' <<<"$PLAN"); do
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" -p "$asset" -D "$RUNNER_TEMP/builds" || missing+=("$asset")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::warning::No stored build: ${missing[*]}"
+            [[ "$IS_MAIN" == "true" ]] && exit 1
+          fi
+          ls -la "$RUNNER_TEMP/builds"
+
+      - name: Unpack
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          for row in $(jq -r '.versions[] | "\(.version)=\(.asset)"' <<<"$PLAN"); do
+            version=${row%%=*} asset=${row#*=}
+            [[ -f "$RUNNER_TEMP/builds/$asset" ]] || continue
+            mkdir -p "build-versions/$version"
+            tar -xzf "$RUNNER_TEMP/builds/$asset" -C "build-versions/$version"
+            rm "$RUNNER_TEMP/builds/$asset"
+          done
+          ls build-versions
+
+      - name: Assemble
+        env:
+          ALLOW_MISSING: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+        run: scripts/deploy/assemble.sh build-versions
+
+      - name: Package for Vercel
+        run: |
+          scripts/deploy/package-prebuilt.sh
+          # build/ and build-versions/ are copied into .vercel/output/static.
+          rm -rf build build-versions
+          df -h .
+
+      - name: Check links
+        run: node scripts/deploy/check-links.js .vercel/output
+
+      - name: Check parity with the live archive
+        run: node scripts/deploy/check-parity.js .vercel/output --sitemap https://archive.docs.datahub.com/sitemap.xml
+
+      - name: Pack prebuilt output
+        run: tar -czf "$RUNNER_TEMP/docs-archive-prebuilt.tgz" .vercel/output
+
+      - name: Upload prebuilt output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-archive-prebuilt
+          path: ${{ runner.temp }}/docs-archive-prebuilt.tgz
+          compression-level: 0
+          retention-days: 3
+
+  deploy:
+    name: Deploy to Vercel
+    needs: assemble
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.assemble.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check for Vercel secrets
+        id: secrets
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        working-directory: .
+        run: |
+          if [[ -n "$VERCEL_TOKEN" && -n "$VERCEL_ORG_ID" && -n "$VERCEL_PROJECT_ID" ]]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::VERCEL_TOKEN, VERCEL_ORG_ID or VERCEL_PROJECT_ID is not set; skipping the deploy."
+          fi
+
+      - name: Download prebuilt output
+        if: steps.secrets.outputs.ok == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-archive-prebuilt
+          path: ${{ runner.temp }}
+
+      # Into the existing acryldata/datahub-docs-archive project; Vercel serves
+      # the uploaded output as is, without building.
+      - name: Deploy
+        if: steps.secrets.outputs.ok == 'true'
+        working-directory: ${{ runner.temp }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          mkdir site
+          tar -xzf docs-archive-prebuilt.tgz -C site
+          cd site
+          npx --yes vercel@68.0.0 deploy --prebuilt --prod --archive=tgz --yes --token="$VERCEL_TOKEN"

@@ -1,12 +1,12 @@
 # DataHub Legacy Docs Archive
 
-This directory contains the static archive for older, legacy versions of DataHub documentation (v0.10.5 through v1.3.0). 
+This directory contains the static archive for older, legacy versions of DataHub documentation: every version listed in [`versions.json`](versions.json), served at archive.docs.datahub.com.
 
 To keep the main `datahub` repository lightweight and ensure fast CI/CD pipelines, these legacy versions have been decoupled and are hosted here. They are built using [Docusaurus 2](https://docusaurus.io/).
 
 ## Local Development
 
-To run the archive locally, you will need Node.js (v18.x recommended).
+To run the archive locally, you will need Node.js 20 or newer (see `engines` in `package.json`).
 
 ### 1. Install Dependencies
 ```bash
@@ -23,7 +23,15 @@ npm start
 This command starts a local development server at `http://localhost:3000`.
 
 ### 3. Build the Site
-For local builds, you may need increased memory:
+The deployed site is built one version at a time; each version is its own Docusaurus site at `/docs/<version>/`. To build one version (~6 GB of heap, a few minutes):
+```bash
+scripts/deploy/build-version.sh 1.8.0
+```
+See [`scripts/deploy/README.md`](scripts/deploy/README.md) for assembling all versions, CI and deploying.
+
+The all-versions build below needs a 24 GB heap at 18 versions and fails at 19 (webpack: `RangeError: Invalid string length`, even with 24 GB), so it is no longer how the site is deployed.
+
+For all-versions builds, you may need increased memory:
 ```bash
 export NODE_OPTIONS=--max-old-space-size=8192
 npm run build

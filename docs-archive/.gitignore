@@ -38,3 +38,4 @@ Thumbs.db
 # Local prototype output
 /spike/
 /spike-incremental/
+/build-versions
