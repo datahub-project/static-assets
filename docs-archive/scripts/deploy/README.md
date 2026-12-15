@@ -31,7 +31,6 @@ No single version owns the site root, so `assemble.sh` writes:
 - `/img`, `/imgs`, ... — `static/`, for raw `/img/...` references in the content
 - `/sitemap.xml` — a sitemap index of `/docs/<version>/sitemap.xml`
 - `/archive-versions.json` — `{"latest": ..., "versions": [...]}`
-- `/archive-versions.js` — the same list for the version dropdown (below)
 
 ### Redirects (`package-prebuilt.sh`)
 
@@ -50,13 +49,10 @@ No single version owns the site root, so `assemble.sh` writes:
 per-version config) lists every version and switches to the same page in the
 other version when it exists there, else to that version's landing page.
 
-An old version is not rebuilt when a new one is added, so its HTML only knows
-the versions that existed when it was built. Every version loads
-`/archive-versions.js` (written by `assemble.sh`) as a blocking `<head>` script;
-after hydration, before the first paint, the dropdown swaps to that list. The
-server-rendered HTML and the first client render use the same build-time list,
-so hydration always matches; the swap only changes the items of the closed
-menu, so nothing visible moves.
+The dropdown lists the versions in `versions.json` as it was when the version
+was built, so the server-rendered HTML and the client render always match. For
+that list to stay complete, adding a version rebuilds every version (CI does
+this on its own: `versions.json` is part of each version's fingerprint).
 
 ## Local build
 
@@ -96,11 +92,13 @@ hand (`workflow_dispatch`, with **force_all** to rebuild every version).
 
 1. **plan** — `plan-versions.js` fingerprints each version: its
    `versioned_docs/version-<v>/` and sidebar, plus what all versions share
-   (`src/`, `static/`, configs, `package-lock.json`, `build-version.sh`). A
+   (`src/`, `static/`, configs, `package-lock.json`, `build-version.sh`,
+   `versions.json`). A
    version is built when the release (below) has no
    `docs-archive-<version>-<fingerprint>.tgz`: a new version, changed content,
-   a shared change (rebuilds all), or never stored. `versions.json` is not part
-   of the fingerprint, so adding a version builds only that version.
+   a shared change (rebuilds all), or never stored. Adding a version changes
+   `versions.json`, so it rebuilds all versions, which keeps every dropdown
+   complete.
 2. **build** — a matrix job per version (`fail-fast: false`, `max-parallel: 6`,
    `ubuntu-24.04`), each uploads its tgz as a workflow artifact.
 3. **store** (main pushes only) — uploads the new tgz files to the
@@ -138,11 +136,8 @@ node scripts/deploy/check-links.js --write-baseline
    `versioned_sidebars/version-X.Y.Z-sidebars.json`.
 2. Add `X.Y.Z` at the top of `versions.json` (newest first), and to the
    `versions` of `docusaurus.config.js` if you still use the all-versions config.
-3. Open a pull request. CI builds only X.Y.Z, assembles it with the stored
-   builds of the others and runs the checks. Merging deploys it.
-
-Older versions list X.Y.Z in their dropdown through `/archive-versions.js`;
-they are not rebuilt.
+3. Open a pull request. CI rebuilds every version (their dropdowns gain X.Y.Z),
+   assembles them and runs the checks. Merging deploys it.
 
 ## Deploying by hand
 

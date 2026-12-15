@@ -78,7 +78,8 @@ routes.push(
     headers: { Location: '/docs/$2$3' },
   },
   {
-    src: `^/docs/${V}/docs/(.*)$`,
+    // also a bare /docs link: /docs/1.8.0/docs -> /docs/1.8.0/
+    src: `^/docs/${V}/docs(?:/(.*))?$`,
     status: 308,
     headers: { Location: '/docs/$1/$2' },
   },
