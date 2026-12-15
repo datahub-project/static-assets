@@ -1,5 +1,8 @@
 // @ts-check
 
+// versions.json is newest-first; the footer links follow the newest version.
+const LATEST = require('./versions.json')[0];
+
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: 'DataHub',
@@ -132,8 +135,8 @@ const config = {
         {
           title: 'Docs',
           items: [
-            { label: 'Introduction', to: 'docs/1.9.0/features' },
-            { label: 'Quickstart', to: 'docs/1.9.0/quickstart' },
+            { label: 'Introduction', to: `docs/${LATEST}/features` },
+            { label: 'Quickstart', to: `docs/${LATEST}/quickstart` },
           ],
         },
         {
