@@ -297,7 +297,7 @@ jobs:
           name: docs-archive-prebuilt
           path: ${{ runner.temp }}
 
-      # Into the existing acryldata/datahub-docs-archive project; Vercel serves
+      # Into the archive's existing Vercel project; Vercel serves
       # the uploaded output as is, without building.
       - name: Deploy
         if: steps.secrets.outputs.ok == 'true'

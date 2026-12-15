@@ -114,7 +114,7 @@ hand (`workflow_dispatch`, with **force_all** to rebuild every version).
    no stored build yet is left out with a warning; on main every version must
    be there.
 5. **deploy** (main pushes only) — `vercel deploy --prebuilt --prod
-   --archive=tgz` into the acryldata/datahub-docs-archive project. Skipped,
+   --archive=tgz` into the archive's Vercel project. Skipped,
    with a notice, when `VERCEL_TOKEN`, `VERCEL_ORG_ID` or `VERCEL_PROJECT_ID`
    is not set.
 
