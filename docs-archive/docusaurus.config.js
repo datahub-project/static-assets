@@ -31,9 +31,10 @@ const config = {
           routeBasePath: '/docs',
           includeCurrentVersion: false,
           sidebarPath: require.resolve('./sidebars.js'),
-          // 1.8.0 is the newest version in this archive
-          lastVersion: '1.8.0',
+          // 1.9.0 is the newest version in this archive
+          lastVersion: '1.9.0',
           versions: {
+            '1.9.0': { label: '1.9.0', banner: 'none', path: '1.9.0' },
             '1.8.0': { label: '1.8.0', banner: 'none', path: '1.8.0' },
             '1.7.0': { label: '1.7.0', banner: 'none', path: '1.7.0' },
             '1.6.0': { label: '1.6.0', banner: 'none', path: '1.6.0' },
@@ -131,8 +132,8 @@ const config = {
         {
           title: 'Docs',
           items: [
-            { label: 'Introduction', to: 'docs/1.6.0/features' },
-            { label: 'Quickstart', to: 'docs/1.6.0/quickstart' },
+            { label: 'Introduction', to: 'docs/1.9.0/features' },
+            { label: 'Quickstart', to: 'docs/1.9.0/quickstart' },
           ],
         },
         {
