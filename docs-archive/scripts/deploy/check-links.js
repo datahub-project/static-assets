@@ -13,9 +13,15 @@
 //
 // Many links in the archive's content were already broken in the all-versions
 // build (Docusaurus counted 1,604 in 1.8.0 alone). They are listed in the
-// baseline file, one "<version> <target>" per line, so only new broken links
-// fail the check. --write-baseline rewrites the file from the current output.
-// Baseline entries that now resolve are reported, so the file can be pruned.
+// baseline file, one target per line, so only new broken links fail the check.
+// Targets are compared with their version normalized: /docs/1.8.0/integrations
+// is listed as /docs/<v>/integrations, which covers that target in every
+// version. Only the versions of versions.json (and the version directories of
+// the output) are replaced; other targets (/img/..., /llms.txt) stay as they
+// are. --write-baseline rewrites the file from the current output; it refuses
+// to when versions of versions.json are missing from the output, as their
+// entries would be dropped. Baseline entries that no longer match any broken
+// link are reported, so the file can be pruned.
 //
 'use strict';
 const fs = require('fs');
@@ -91,11 +97,24 @@ function* htmlFiles(dir) {
 const TAG = /<(a|img|link|script|source)\b[^>]*>/gi;
 const ATTR = /\s(href|src)="([^"]*)"/gi;
 
-const broken = new Map(); // "<version> <target>" -> example page
+const docsDir = path.join(staticDir, 'docs');
+const versionsChecked = fs.readdirSync(docsDir).filter((v) => fs.statSync(path.join(docsDir, v)).isDirectory());
+const versions = JSON.parse(fs.readFileSync(path.join(archiveDir, 'versions.json'), 'utf8'));
+const versionsMissing = versions.filter((v) => !versionsChecked.includes(v));
+
+// /docs/<version>/... -> /docs/<v>/..., for known versions only, so a path
+// segment that merely looks like a version is left alone.
+const PLACEHOLDER = '<v>';
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const VERSION_PREFIX = new RegExp(
+  `^/docs/(?:${[...new Set([...versions, ...versionsChecked])].map(escape).join('|')})(?=/|$)`,
+);
+const normalize = (target) => target.replace(VERSION_PREFIX, `/docs/${PLACEHOLDER}`);
+
+const broken = new Map(); // normalized target -> first page linking to it
 let pages = 0;
 let links = 0;
-const docsDir = path.join(staticDir, 'docs');
-for (const version of fs.readdirSync(docsDir)) {
+for (const version of versionsChecked) {
   for (const file of htmlFiles(path.join(docsDir, version))) {
     pages++;
     const html = fs.readFileSync(file, 'utf8');
@@ -107,7 +126,7 @@ for (const version of fs.readdirSync(docsDir)) {
         if (!target) continue;
         links++;
         if (!resolves(target)) {
-          const key = `${version} ${target}`;
+          const key = normalize(target);
           if (!broken.has(key)) broken.set(key, path.relative(staticDir, file));
         }
       }
@@ -117,9 +136,15 @@ for (const version of fs.readdirSync(docsDir)) {
 
 const keys = [...broken.keys()].sort();
 if (flag('--write-baseline')) {
+  if (versionsMissing.length) {
+    console.error(`!! not writing the baseline: versions missing from ${outputDir}: ${versionsMissing.join(', ')}`);
+    process.exit(1);
+  }
   fs.writeFileSync(
     baselineFile,
-    `# Internal links already broken in the archive content; see scripts/deploy/check-links.js.\n# "<version> <link target>". Regenerate with: node scripts/deploy/check-links.js --write-baseline\n${keys.join('\n')}\n`,
+    `# Internal links already broken in the archive content; see scripts/deploy/check-links.js.\n` +
+      `# One link target per line; ${PLACEHOLDER} in /docs/${PLACEHOLDER}/... stands for every version.\n` +
+      `# Regenerate with: node scripts/deploy/check-links.js --write-baseline\n${keys.join('\n')}\n`,
   );
   console.log(`>> wrote ${keys.length} known broken links to ${baselineFile}`);
   process.exit(0);
@@ -130,17 +155,24 @@ const known = new Set(
     ? fs.readFileSync(baselineFile, 'utf8').split('\n').filter((l) => l && !l.startsWith('#'))
     : [],
 );
-const versionsChecked = new Set(fs.readdirSync(docsDir));
 const fresh = keys.filter((k) => !known.has(k));
-const fixed = [...known].filter((k) => versionsChecked.has(k.split(' ')[0]) && !broken.has(k));
 
-console.log(`>> checked ${links} internal links on ${pages} pages in ${versionsChecked.size} versions`);
+console.log(`>> checked ${links} internal links on ${pages} pages in ${versionsChecked.length} versions`);
 console.log(`>> broken: ${keys.length} distinct targets (${keys.length - fresh.length} known, ${fresh.length} new)`);
-if (fixed.length) {
-  console.log(`>> ${fixed.length} known broken links now resolve; prune them with --write-baseline`);
+// A baseline entry may come from a version that is not in this output (pull
+// requests can leave out versions without a stored build): only report stale
+// entries when every version was checked.
+if (versionsMissing.length) {
+  console.log(`>> not checking for stale baseline entries: versions missing: ${versionsMissing.join(', ')}`);
+} else {
+  const fixed = [...known].filter((k) => !broken.has(k));
+  if (fixed.length) {
+    console.log(`>> ${fixed.length} known broken links now resolve; prune them with --write-baseline:`);
+    for (const k of fixed) console.log(`  ${k}`);
+  }
 }
 if (fresh.length) {
-  console.log('\nNew broken links (version, target, first page linking to it):');
+  console.log('\nNew broken links (target, first page linking to it):');
   for (const k of fresh) console.log(`  ${k}   <- ${broken.get(k)}`);
   process.exit(1);
 }
