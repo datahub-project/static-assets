@@ -17,7 +17,7 @@ on 4 cores, and versions build in parallel.
 | `build-version.sh <version> [out-dir]` | Builds one version with `docusaurus.version.config.js` (baseUrl `/docs/<version>/`) into `build-versions/<version>/`. Clears `node_modules/.cache` and `.docusaurus` first. |
 | `assemble.sh [versions-dir]` | Puts the version builds side by side in `build/docs/<version>/` and writes the root files (below). |
 | `package-prebuilt.sh` | Wraps `build/` into Vercel's Build Output API layout at `.vercel/output/`, with the redirects (below). |
-| `check-links.js [output-dir]` | Resolves every internal link of `.vercel/output` like Vercel serves it; fails on broken links not listed in `known-broken-links.txt`. |
+| `check-links.js [output-dir]` | Resolves every internal link of `.vercel/output` like Vercel serves it; fails on broken links not listed in `known-broken-links.txt` (versions normalized to `/docs/<v>/...`). |
 | `check-parity.js [output-dir] [--sitemap ...] [--file-list ...]` | Checks every page of a reference sitemap (default: the live one) is still served, plus the version-root redirects and root files. |
 | `plan-versions.js` | CI: fingerprints each version's inputs and lists the versions without a stored build. |
 | `build-archive.sh` | The old all-versions build (24 GB heap). Kept for reference; no longer used to deploy. |
@@ -124,13 +124,29 @@ no secrets, no release writes, no deploy. Their builds stay workflow artifacts.
 ### Link check baseline
 
 `known-broken-links.txt` lists the internal links that are broken in the
-content itself (`<version> <target>`, e.g. links to source files or
-case-mismatched paths). The check fails only on links not in that list. After
-fixing content, prune it with:
+content itself (e.g. links to source files or case-mismatched paths), one link
+target per line. The check fails only on broken links not in that list.
+
+Targets are listed with their version replaced by `<v>`:
+`/docs/<v>/integrations` stands for `/docs/1.8.0/integrations`,
+`/docs/1.9.0/integrations` and so on, so one entry covers the same broken
+link in every version, including versions added later. Only the versions in
+`versions.json` (and the version directories of the output) are replaced, and
+only right after `/docs/`; other targets, such as `/imgs/...` or `/llms.txt`,
+are listed as they are.
+
+Regenerate it from a full local build (every version in `versions.json`), or
+from the `docs-archive-prebuilt` artifact of a main run unpacked in an empty
+directory:
 
 ```bash
-node scripts/deploy/check-links.js --write-baseline
+node scripts/deploy/check-links.js [output-dir] --write-baseline
 ```
+
+`--write-baseline` refuses to run when versions are missing from the output,
+since their entries would be dropped. Entries that no longer match a broken
+link are listed by the check (only when every version was checked) so they
+can be pruned this way. Don't edit the file by hand.
 
 ## Adding a version
 
