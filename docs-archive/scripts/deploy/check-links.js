@@ -2,7 +2,9 @@
 //
 // Check the internal links of the packaged archive (.vercel/output from
 // package-prebuilt.sh) the way Vercel serves it: the redirects in config.json
-// first, then the files under static/.
+// first, then the files under static/. A redirect to an external URL
+// (http:// or https://, e.g. to the live docs site) counts as resolved; the
+// external target itself is not fetched.
 //
 //   node scripts/deploy/check-links.js [output-dir] [--baseline file] [--write-baseline]
 //
@@ -67,6 +69,7 @@ function existsOnDisk(urlPath) {
   return isFile(f) || isFile(path.join(f, 'index.html')) || isFile(`${f}.html`);
 }
 
+const EXTERNAL = /^https?:\/\//i;
 const cache = new Map();
 function resolves(urlPath, hops = 0) {
   if (cache.has(urlPath)) return cache.get(urlPath);
@@ -75,7 +78,9 @@ function resolves(urlPath, hops = 0) {
   if (r && hops < 5) {
     const m = urlPath.match(r.re);
     const loc = r.location.replace(/\$(\d)/g, (_, i) => m[+i] || '');
-    ok = resolves(loc, hops + 1);
+    // A redirect off the archive (e.g. to https://docs.datahub.com/...) counts
+    // as resolved: the target is not checked.
+    ok = EXTERNAL.test(loc) || resolves(loc, hops + 1);
   } else if (!r) {
     ok = existsOnDisk(urlPath);
   }

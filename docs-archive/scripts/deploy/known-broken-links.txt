@@ -12,15 +12,6 @@
 /docs/<v>/docs/generated/metamodel/entities/semanticModel
 /docs/<v>/docs/python-sdk/clients/graph-client
 /docs/<v>/guild/
-/docs/<v>/integrations
-/docs/<v>/learn/business-glossary
-/docs/<v>/llms.txt
 /docs/<v>/metadata-service/factories/src/main/java/com/linkedin/gms/factory/kafka/DataHubKafkaProducerFactory.java
 /docs/<v>/metadata-service/factories/src/main/java/com/linkedin/gms/factory/kafka/KafkaEventConsumerFactory.java
 /docs/<v>/python-sdk/````urn:li:dataType:datahub.urn````
-/img/diagrams/channel-upgrade-flow.png
-/imgs/ontology/ontology-add-related-terms-modal.png
-/imgs/ontology/ontology-global-graph.png
-/imgs/ontology/ontology-related-terms-tab.png
-/imgs/ontology/ontology-relationship-property.png
-/imgs/ontology/ontology-term-relationships-tab.png

@@ -29,7 +29,8 @@ cp -R "$BUILD_DIR"/. "$OUTPUT_DIR/static/"
 
 # Static-site config, plus 308s from /docs/X.Y.Z/ to each version's landing page
 # (most versions have no page at the version root). Generated from versions.json;
-# versions that already have a root page are skipped.
+# versions that already have a root page are skipped. Then the other redirects
+# (/docs/X.Y.Z/docs/..., and links meant for the live docs site).
 node - "$ARCHIVE_DIR" "$OUTPUT_DIR" <<'NODE'
 const fs = require('fs');
 const path = require('path');
@@ -90,6 +91,33 @@ for (const v of versions) {
   }
 }
 
+// The docs build turns absolute links to the live site
+// (https://docs.datahub.com/integrations) into root-relative ones, so the
+// archive links to /docs/<version>/integrations and so on, which no version
+// has. Send them to the live site, per version in versions.json. No trailing
+// slash normalization happens on this deployment, so /integrations/ is matched
+// too.
+const LIVE = 'https://docs.datahub.com';
+const EXTERNAL = [
+  { path: 'integrations', src: '/?$', location: '/integrations' },
+  { path: 'llms.txt', src: '$', location: '/llms.txt' },
+  { path: 'learn', src: '(/.*)?$', location: '/learn$1' },
+];
+let external = 0;
+for (const v of versions) {
+  for (const e of EXTERNAL) {
+    routes.push({
+      src: `^/docs/${v.replace(/\./g, '\\.')}/${e.path.replace(/\./g, '\\.')}${e.src}`,
+      status: 308,
+      headers: { Location: `${LIVE}${e.location}` },
+    });
+    external++;
+    if (fs.existsSync(path.join(staticDir, 'docs', v, e.path))) {
+      console.warn(`WARNING: ${v} has /docs/${v}/${e.path}, which the redirect to ${LIVE}${e.location.replace('$1', '')} hides`);
+    }
+  }
+}
+
 // redirects first, then real files
 const config = {
   version: 3,
@@ -97,7 +125,10 @@ const config = {
 };
 
 fs.writeFileSync(path.join(outputDir, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
-console.log(`>> wrote ${routes.length - 2} version-root redirects and 2 /docs/<version>/docs/ redirects`);
+console.log(
+  `>> wrote ${routes.length - 2 - external} version-root redirects, 2 /docs/<version>/docs/ redirects ` +
+    `and ${external} redirects to ${LIVE} (${EXTERNAL.map((e) => e.path).join(', ')})`,
+);
 for (const s of skipped) console.log(`   skipped ${s}`);
 NODE
 
