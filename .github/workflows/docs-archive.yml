@@ -271,7 +271,9 @@ jobs:
   deploy:
     name: Deploy to Vercel
     needs: assemble
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.assemble.result == 'success'
+    # !cancelled(): without it, a skipped build job (no version changed) skips
+    # this job too, so config-only changes never deploy.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.assemble.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
