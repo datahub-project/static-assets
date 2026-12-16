@@ -33,6 +33,12 @@ No single version owns the site root, so `assemble.sh` writes:
 - `/archive-versions.json` — `{"latest": ..., "versions": [...]}`
 - `/archive-versions.js` — the same list for the version dropdown (below)
 
+### Search engines (`package-prebuilt.sh`)
+
+Every response gets `X-Robots-Tag: noindex`, so the archive stays out of search
+results and docs.datahub.com stays the canonical site. There is deliberately no
+`robots.txt` block: crawlers have to fetch a page to see its noindex.
+
 ### Redirects (`package-prebuilt.sh`)
 
 - `/docs/<version>` → the version's landing page (`features`, else

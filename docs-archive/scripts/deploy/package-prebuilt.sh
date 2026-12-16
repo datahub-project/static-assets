@@ -118,10 +118,15 @@ for (const v of versions) {
   }
 }
 
-// redirects first, then real files
+// The archive must stay out of search results: docs.datahub.com is the
+// canonical site. A header (not robots.txt) so crawlers still fetch the pages
+// and see it. continue: true applies it and goes on to the routes below.
+const noindex = { src: '/(.*)', headers: { 'X-Robots-Tag': 'noindex' }, continue: true };
+
+// noindex header, then redirects, then real files
 const config = {
   version: 3,
-  routes: [...routes, { handle: 'filesystem' }],
+  routes: [noindex, ...routes, { handle: 'filesystem' }],
 };
 
 fs.writeFileSync(path.join(outputDir, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
