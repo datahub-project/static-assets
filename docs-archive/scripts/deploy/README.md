@@ -43,6 +43,12 @@ No single version owns the site root, so `assemble.sh` writes:
   `/docs/1.8.0/docs/quickstart`); these send them to the page meant. Unversioned
   `/docs/...` links were 404s in the all-versions build; they now resolve in the
   version they appear in.
+- `/docs/<version>/integrations` (and `.../integrations/`),
+  `/docs/<version>/llms.txt` and `/docs/<version>/learn/...` →
+  `https://docs.datahub.com/integrations`, `/llms.txt` and `/learn/...` on the
+  live site, 308, for every version in `versions.json`. The docs build turns
+  absolute links to the live site into root-relative ones, which the archive
+  doesn't have.
 
 ### Version dropdown
 
@@ -126,6 +132,11 @@ no secrets, no release writes, no deploy. Their builds stay workflow artifacts.
 `known-broken-links.txt` lists the internal links that are broken in the
 content itself (e.g. links to source files or case-mismatched paths), one link
 target per line. The check fails only on broken links not in that list.
+
+Links are resolved through the redirects of `config.json` first, like Vercel
+serves them. A redirect to an external URL (`http://` or `https://`, such as
+the ones to the live docs site) counts as resolved; the external page itself is
+not checked.
 
 Targets are listed with their version replaced by `<v>`:
 `/docs/<v>/integrations` stands for `/docs/1.8.0/integrations`,
