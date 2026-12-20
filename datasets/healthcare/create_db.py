@@ -19,6 +19,11 @@ import random
 import sqlite3
 import sys
 
+# Windows consoles default to cp1252 and crash on the non-ASCII characters printed
+# below (static-assets #211). Reconfigure stdout once, up front.
+if sys.stdout.encoding and sys.stdout.encoding.lower().replace("-", "") != "utf8":
+    sys.stdout.reconfigure(encoding="utf-8")
+
 random.seed(42)
 
 
