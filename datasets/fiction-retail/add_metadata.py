@@ -18,6 +18,7 @@ from datahub.emitter.rest_emitter import DatahubRestEmitter
 from datahub.ingestion.graph.client import DataHubGraph, DatahubClientConfig
 from datahub.metadata.schema_classes import (
     AuditStampClass,
+    CorpGroupInfoClass,
     GlobalTagsClass,
     GlossaryTermAssociationClass,
     GlossaryTermInfoClass,
@@ -104,6 +105,15 @@ OWNERSHIP_ASSIGNMENTS = {
     "logistics_team": ["shipments", "warehouses", "inventory"],
     "marketing_team": ["promotions"],
     "finance_team": ["returns"],
+}
+
+GROUP_DISPLAY_NAMES = {
+    "customer_team": "Customer Team",
+    "commerce_team": "Commerce Team",
+    "catalog_team": "Catalog Team",
+    "logistics_team": "Logistics Team",
+    "marketing_team": "Marketing Team",
+    "finance_team": "Finance Team",
 }
 
 
@@ -197,6 +207,23 @@ def attach_glossary(emitter, urn_map):
     return count
 
 
+def create_groups(emitter):
+    # Ownership below references these groups. They must exist as entities,
+    # otherwise the owner chip in the UI resolves to "Not Found".
+    for group in OWNERSHIP_ASSIGNMENTS:
+        emitter.emit(MetadataChangeProposalWrapper(
+            entityUrn=f"urn:li:corpGroup:{group}",
+            aspect=CorpGroupInfoClass(
+                displayName=GROUP_DISPLAY_NAMES.get(group, group),
+                description="Owner of fiction retail sample dataset tables.",
+                admins=[],
+                members=[],
+                groups=[],
+            ),
+        ))
+        print(f"    ✓ Created group: {group}")
+
+
 def emit_ownership(emitter, urn_map):
     count = 0
     for owner, tables in OWNERSHIP_ASSIGNMENTS.items():
@@ -246,6 +273,8 @@ def main():
     create_tags(emitter)
     print(f"\n  Creating glossary terms...")
     create_glossary(emitter)
+    print(f"\n  Creating owner groups...")
+    create_groups(emitter)
 
     print(f"\n  Attaching tags...")
     attach_tags(emitter, urn_map)
